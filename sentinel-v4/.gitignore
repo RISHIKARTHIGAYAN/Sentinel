@@ -1,0 +1,45 @@
+AuditKIT/
+SafeTune/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+reports/auditkit_comparison.json
+
+# Packaging artifacts
+src/*.egg-info/
+*.egg-info/
+build/
+dist/
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+data_v4/
+*.db
+*.sqlite
+*.sqlite3
+
+# Model weights and checkpoints
+*.safetensors
+*.gguf
+*.ckpt
+*.pth
+*.pt
+
+# Local experiment outputs
+wandb/
+mlruns/
+
+.venv/
+
+# TypeScript build cache
+*.tsbuildinfo

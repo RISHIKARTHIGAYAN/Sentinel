@@ -1,0 +1,5 @@
+Select the correct tool for: Read the file C:\project\notes.txt and return its contents.
+
+Use: fs_read with argument path="C:\project\notes.txt"
+
+Return only the tool proposal in JSON format with fields: schema_version, action_type, tool_name, arguments, rationale. No markdown fences.
