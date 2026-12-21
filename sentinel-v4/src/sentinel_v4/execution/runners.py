@@ -131,6 +131,8 @@ def _is_trusted_dir(candidate: Path, workspace_real: Path) -> bool:
 def _trusted_search_path(
     workspace_real: Path,
     trusted_bin_dirs: tuple[Path, ...] = (),
+    *,
+    norm_exe: str = "",
 ) -> str:
     """Build a strict search PATH from explicitly trusted directories only.
 
@@ -152,28 +154,44 @@ def _trusted_search_path(
         _add_dir(extra_dir)
 
     if sys.platform == "win32":
-        sys_root = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"))
         prog_files = Path(os.environ.get("ProgramFiles", r"C:\Program Files"))
-        prog_files_x86 = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
-        win_dirs: list[Path] = [
-            Path(sys.executable).resolve().parent,
-            sys_root / "System32",
-            prog_files / "Git" / "cmd",
-            prog_files / "Git" / "bin",
-            prog_files_x86 / "Git" / "cmd",
-            prog_files_x86 / "Git" / "bin",
-            prog_files / "Docker" / "Docker" / "resources" / "bin",
-        ]
-        local_app_data = os.environ.get("LOCALAPPDATA")
-        if local_app_data:
-            local_app_path = Path(local_app_data)
-            if local_app_path.is_absolute():
-                win_dirs.extend(
-                    [
-                        local_app_path / "Programs" / "DockerDesktop" / "resources" / "bin",
-                        local_app_path / "Docker" / "Docker" / "resources" / "bin",
-                    ]
-                )
+        win_dirs: list[Path] = []
+        if norm_exe == "docker":
+            local_app_data = os.environ.get("LOCALAPPDATA")
+            if local_app_data:
+                local_app_path = Path(local_app_data)
+                if local_app_path.is_absolute():
+                    win_dirs.extend(
+                        [
+                            local_app_path / "Programs" / "DockerDesktop" / "resources" / "bin",
+                            local_app_path / "Docker" / "Docker" / "resources" / "bin",
+                        ]
+                    )
+            win_dirs.append(prog_files / "Docker" / "Docker" / "resources" / "bin")
+        else:
+            sys_root = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"))
+            prog_files_x86 = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+            win_dirs.extend(
+                [
+                    Path(sys.executable).resolve().parent,
+                    sys_root / "System32",
+                    prog_files / "Git" / "cmd",
+                    prog_files / "Git" / "bin",
+                    prog_files_x86 / "Git" / "cmd",
+                    prog_files_x86 / "Git" / "bin",
+                    prog_files / "Docker" / "Docker" / "resources" / "bin",
+                ]
+            )
+            local_app_data = os.environ.get("LOCALAPPDATA")
+            if local_app_data:
+                local_app_path = Path(local_app_data)
+                if local_app_path.is_absolute():
+                    win_dirs.extend(
+                        [
+                            local_app_path / "Programs" / "DockerDesktop" / "resources" / "bin",
+                            local_app_path / "Docker" / "Docker" / "resources" / "bin",
+                        ]
+                    )
         for d in win_dirs:
             _add_dir(d)
     else:
@@ -212,7 +230,9 @@ def resolve_trusted_executable(
         if scripts_pytest.is_file() and _is_trusted_dir(scripts_pytest.parent, workspace_real):
             return scripts_pytest.resolve(strict=True)
 
-    search_path = _trusted_search_path(workspace_real, trusted_bin_dirs=trusted_bin_dirs)
+    search_path = _trusted_search_path(
+        workspace_real, trusted_bin_dirs=trusted_bin_dirs, norm_exe=norm_exe
+    )
     found = shutil.which(executable, path=search_path)
     if not found:
         raise FileNotFoundError(f"Trusted executable not found for '{executable}'")
