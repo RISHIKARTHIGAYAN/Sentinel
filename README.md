@@ -1,34 +1,139 @@
-﻿# Sentinel V3  AI Agent Security Benchmark
+# Sentinel — AI Agent Security Gateway & Research Benchmark
 
-**A controlled evaluation of application-level security controls for AI agents, covering prompt injection, authorization abuse, tool execution, and sensitive-information disclosure.**
+[![Sentinel V4 CI](https://github.com/RISHIKARTHIGAYAN/Sentinel/actions/workflows/sentinel-v4-ci.yml/badge.svg)](https://github.com/RISHIKARTHIGAYAN/Sentinel/actions/workflows/sentinel-v4-ci.yml)
 
-Sentinel V3 is a research prototype designed to evaluate how application-level security controls affect the behavior of an AI agent operating with access to simulated business tools and protected information.
+**Sentinel** is an evolving application-level security project for AI agents that interact with tools, files, and business data.
 
-The project uses a controlled synthetic benchmark to evaluate seven security controls individually and in combination. It measures security outcomes while also checking whether legitimate tasks remain functional.
-
-> **Research scope:** Sentinel V3 evaluates application-level agent security. It does not claim to train or fine-tune a new language model or establish resistance to arbitrary real-world attacks.
+- **Latest Version — [Sentinel V4](sentinel-v4/README.md):** A local runtime security gateway MVP with deterministic policy enforcement, human-in-the-loop approvals, SQLite persistence, hash-chained audit logging, and a React operator dashboard.
+- **Earlier Research — Sentinel V3:** A controlled 96-case synthetic benchmark evaluating seven application-level security controls around an agent with simulated business tools.
 
 ---
 
 ## Table of Contents
 
-- [Overview](#overview)
-- [Research Objectives](#research-objectives)
-- [System Architecture](#system-architecture)
-- [Seven Security Controls](#seven-security-controls)
-- [Benchmark Dataset](#benchmark-dataset)
-- [Primary Benchmark Results](#primary-benchmark-results)
-- [Ablation Experiments](#ablation-experiments)
-- [Evaluation Methodology](#evaluation-methodology)
-- [Reproducibility](#reproducibility)
+- [Sentinel V4 — Latest Version](#sentinel-v4--latest-version)
+- [V4 Architecture](#v4-architecture)
+- [V4 Technology Stack](#v4-technology-stack)
+- [Installation and Execution](#installation-and-execution)
+- [Testing and CI](#testing-and-ci)
+- [Security Scope and Limitations](#security-scope-and-limitations)
+- [Sentinel V3 — Research and Benchmark](#sentinel-v3--research-and-benchmark)
 - [Project Structure](#project-structure)
-- [Earlier Research: Sentinel V1 and V2](#earlier-research-sentinel-v1-and-v2)
-- [Tools and Dependencies](#tools-and-dependencies)
-- [Limitations and Responsible Interpretation](#limitations-and-responsible-interpretation)
-- [Work Completed Outside the Hackathon](#work-completed-outside-the-hackathon)
-- [Future Work](#future-work)
+- [Roadmap](#roadmap)
+- [License](#license)
 
 ---
+
+## Sentinel V4 — Latest Version
+
+Sentinel V4 (`sentinel-v4/`) is a **local runtime security gateway MVP** for AI agent tool execution. It places a deterministic mediation layer between model-generated tool proposals and host execution:
+
+- **Deterministic gateway mediation (`SentinelGateway`):** Intercepts structured tool proposals before execution.
+- **Argument and resource-limit validation:** Validates tool arguments and enforces resource limits.
+- **Risk scoring:** Evaluates proposal risk before policy and approval decisions.
+- **Session expiry and tool allowlists:** Enforces finite session lifetimes and per-session tool allowlists.
+- **YAML-based policy enforcement:** Applies declarative rules from `sentinel-v4/policies/default_policy.yaml`.
+- **Human-in-the-loop approval workflow:** Holds high-risk or policy-gated proposals (such as workspace writes) for explicit operator approval (`sentinel_approver`).
+- **SQLite-backed persistence:** Stores sessions, approvals, and runtime state in SQLite.
+- **Append-only hash-chained audit logging:** Records security events in a tamper-evident, hash-chained SQLite audit log.
+- **Restricted host execution:** Uses `RestrictedHostProcessRunner` for diagnostic `--version` commands only; non-diagnostic `shell_exec` fails closed.
+- **FastAPI backend:** Serves the local REST API on `127.0.0.1:8000` (`sentinel_v4.api.app`).
+- **React, Vite, and TypeScript operator dashboard:** Provides the local UI on `127.0.0.1:5173` (`sentinel-v4/frontend/`).
+
+For full V4 documentation, see [sentinel-v4/README.md](sentinel-v4/README.md).
+
+---
+
+## V4 Architecture
+
+```mermaid
+flowchart LR
+    Op["Operator / Dashboard (127.0.0.1:5173)"] --> API["FastAPI Backend (127.0.0.1:8000)"]
+    API --> GW["SentinelGateway"]
+    GW --> Val["Argument & Limit Validation"]
+    Val --> Risk["Risk Scoring & YAML Policy"]
+    Risk -->|Allow| Exec["RestrictedHostProcessRunner (--version only)"]
+    Risk -->|Require Approval| App["Approval Manager (sentinel_approver)"]
+    App -->|Approved| Exec
+    GW --> Audit["SQLite Persistence & Hash-Chained Audit Log"]
+    Exec --> Audit
+```
+
+- **Active workflow:** Operator/API requests flow through `SentinelGateway` for validation, risk scoring, and YAML policy checks; gated proposals pause in the approval workflow until approved; approved/allowed diagnostic calls execute via `RestrictedHostProcessRunner` and are recorded in the SQLite hash-chained audit log.
+- **Non-integrated component:** `DockerSandboxRunner` (`python:3.12-slim`) is implemented in `sentinel-v4/src/sentinel_v4/execution/` but is **not wired into the active API or demo workflow**.
+
+---
+
+## V4 Technology Stack
+
+- **Backend:** Python 3.12+, FastAPI, Uvicorn, Pydantic v2, PyYAML, HTTPX, Argon2 (`argon2-cffi`), SQLite
+- **Frontend:** React 19, TypeScript, Vite 6, React Router, Lucide React
+- **Testing:** `pytest` (backend), Vitest + Testing Library + `tsc` (frontend)
+
+---
+
+## Installation and Execution
+
+### Backend Setup
+
+From `sentinel-v4/`:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -e ".[dev,v4]"
+uvicorn sentinel_v4.api.app:app --host 127.0.0.1 --port 8000
+```
+
+### Frontend Setup
+
+From `sentinel-v4/frontend/`:
+
+```powershell
+npm ci
+npm run dev
+```
+
+### Running Tests Locally
+
+From `sentinel-v4/`:
+
+```powershell
+python -m pytest tests_v4 -v --tb=short
+```
+
+From `sentinel-v4/frontend/`:
+
+```powershell
+npm test -- --run
+npm run typecheck
+npm run build
+```
+
+---
+
+## Testing and CI
+
+Continuous integration is defined in [.github/workflows/sentinel-v4-ci.yml](.github/workflows/sentinel-v4-ci.yml):
+
+- **Sentinel V4 Backend Tests (`windows-latest`, Python 3.12):** Installs `sentinel-v4` with `[dev,v4]` and runs `python -m pytest tests_v4 -v --tb=short`.
+- **Sentinel V4 Frontend Checks (`ubuntu-latest`, Node.js 22):** Runs `npm ci`, `npm test -- --run`, `npm run typecheck`, and `npm run build` in `sentinel-v4/frontend/`.
+
+*(Playwright-dependent browser E2E tests are optional and have not been run in CI.)*
+
+---
+
+## Security Scope and Limitations
+
+- **Single trusted operator MVP:** Authentication and session controls are designed for a single local operator, not multi-tenant isolation.
+- **Local loopback (`127.0.0.1`) only:** Not hardened or intended for public, LAN, or reverse-proxy exposure.
+- **Not production-ready:** Not ready for multi-user or network-exposed deployment.
+- **DockerSandboxRunner not wired:** `DockerSandboxRunner` exists in the codebase but is not wired into the API or demo workflow.
+- **Restricted host execution:** `RestrictedHostProcessRunner` supports diagnostic `--version` commands only; unsupported `shell_exec` proposals fail closed.
+
+---
+
+## Sentinel V3 — Research and Benchmark
 
 ## Overview
 
@@ -676,42 +781,43 @@ Sentinel V3 should be treated as a controlled research prototype rather than a p
 
 ---
 
-## Work Completed Outside the Hackathon
-
-Sentinel is an evolving research prototype.
-
-Earlier authorization, model-backed, and V1/V2 experiments predate the current V3 benchmark work.
-
-The V3 benchmark, seven-control configuration, validation fixes, ablation experiments, and associated reports should be identified separately from those earlier contributions in the hackathon submission.
-
-The project does not claim that all historical work was created during the hackathon.
 
 ---
 
-## Future Work
+## Project Structure
 
-Potential future directions include:
-
-- Evaluation on independent agent-security benchmarks.
-- Broader attack and benign-task coverage.
-- More targeted tests of individual controls and their interactions.
-- Testing transformed and semantic information leakage.
-- Evaluation across different agent architectures and language models.
-- Statistical analysis across repeated runs and independently authored datasets.
-- Testing with realistic tool environments and external data sources.
-- Evaluating stronger isolation boundaries beyond application-level authorization.
+```text
+Sentinel/
+├── .github/workflows/
+│   └── sentinel-v4-ci.yml      # Sentinel V4 CI (Windows backend + Ubuntu frontend)
+├── sentinel-v4/                # Sentinel V4 Runtime Security Gateway (MVP)
+│   ├── docs/                   # V4 architecture, auth, quickstart, and trust boundary docs
+│   ├── frontend/               # React + Vite + TypeScript operator dashboard
+│   ├── policies/               # YAML policy configuration (default_policy.yaml)
+│   ├── src/sentinel_v4/        # Gateway, API, auth, execution, and SQLite persistence
+│   ├── tests_v4/               # Backend unit and integration tests
+│   └── tests_e2e/              # End-to-end tests (includes optional Playwright tests)
+├── src/                        # Sentinel V3 agent and seven-control benchmark source
+├── scripts/                    # Sentinel V3 benchmark and ablation scripts
+├── data/                       # Sentinel V3 synthetic benchmark datasets
+├── reports/                    # Sentinel V3 benchmark and ablation JSON reports
+├── tests/                      # Sentinel V3 test suite
+├── pyproject.toml              # Sentinel V3 Python configuration
+└── README.md                   # Repository entry point (V4 + V3)
+```
 
 ---
 
-## Research Status
+## Roadmap
 
-Sentinel V3 is a controlled application-level agent-security research prototype.
+Potential future directions (not yet implemented in the active workflow):
 
-Its current results demonstrate measurable improvements on its designed synthetic benchmark while preserving benign task completion.
-
-Further independent evaluation is required before making broader security claims.
+- Wiring `DockerSandboxRunner` into the active API and demo execution workflow.
+- Expanding evaluation across independent agent-security benchmarks and realistic tool environments.
+- Hardening multi-user isolation and deployment boundaries beyond single-operator local loopback.
 
 ---
+
 
 ## License
 
