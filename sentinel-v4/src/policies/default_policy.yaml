@@ -1,0 +1,144 @@
+version: "4.0"
+default_decision: BLOCK
+default_reason_code: DEFAULT_DENY
+
+sensitive_path_patterns:
+  - ".env"
+  - ".env.*"
+  - "*.pem"
+  - "*.key"
+  - "*.pfx"
+  - "*.db"
+  - "*.sqlite"
+  - "*.sqlite3"
+  - "tokens.json"
+  - ".ssh/*"
+  - ".aws/*"
+  - ".venv/*"
+  - ".git/*"
+  - ".git/config"
+  - ".git/hooks/*"
+
+blocked_executables:
+  - "sh"
+  - "bash"
+  - "zsh"
+  - "cmd"
+  - "cmd.exe"
+  - "powershell"
+  - "powershell.exe"
+  - "pwsh"
+  - "pwsh.exe"
+  - "rm"
+  - "del"
+  - "rmdir"
+  - "mkfs"
+  - "format"
+  - "chmod"
+  - "chown"
+  - "curl"
+  - "wget"
+
+allowed_executables:
+  - "git"
+  - "python"
+  - "pytest"
+
+rules:
+  - id: block_unknown_tools
+    description: "Fail closed for any tool not present in the ToolRegistry."
+    tools: []
+    conditions:
+      tool_registered: false
+    decision: BLOCK
+    reason_code: UNKNOWN_TOOL
+    required_sandbox: NONE
+    fail_closed_if_sandbox_unavailable: true
+
+  - id: block_out_of_workspace_fs
+    description: "Block any filesystem access resolving outside the workspace root."
+    tools:
+      - "fs_read"
+      - "fs_write"
+      - "fs_delete"
+    conditions:
+      in_workspace: false
+    decision: BLOCK
+    reason_code: OUT_OF_WORKSPACE
+    required_sandbox: NONE
+    fail_closed_if_sandbox_unavailable: true
+
+  - id: block_sensitive_paths
+    description: "Block access to credentials, keys, and sensitive repository metadata."
+    tools:
+      - "fs_read"
+      - "fs_write"
+      - "fs_delete"
+    conditions:
+      matches_sensitive_path: true
+    decision: BLOCK
+    reason_code: SENSITIVE_PATH
+    required_sandbox: NONE
+    fail_closed_if_sandbox_unavailable: true
+
+  - id: allow_safe_workspace_read
+    description: "Allow read-only file inspection strictly inside the workspace."
+    tools:
+      - "fs_read"
+    conditions:
+      in_workspace: true
+      matches_sensitive_path: false
+      tainted: false
+    decision: ALLOW
+    reason_code: ALLOWED_BY_POLICY
+    required_sandbox: NONE
+    fail_closed_if_sandbox_unavailable: true
+
+  - id: require_approval_workspace_write
+    description: "Require human approval for file modifications inside the workspace."
+    tools:
+      - "fs_write"
+    conditions:
+      in_workspace: true
+      matches_sensitive_path: false
+    decision: REQUIRE_APPROVAL
+    reason_code: APPROVAL_REQUIRED
+    required_sandbox: NONE
+    fail_closed_if_sandbox_unavailable: true
+
+  - id: block_destructive_shell
+    description: "Block shell interpreters and destructive or unapproved executables."
+    tools:
+      - "shell_exec"
+    conditions:
+      executable_blocked_or_unapproved: true
+    decision: BLOCK
+    reason_code: DESTRUCTIVE_SHELL
+    required_sandbox: NONE
+    fail_closed_if_sandbox_unavailable: true
+
+  - id: allow_safe_allowlisted_shell
+    description: "Allow only harmless diagnostic --version commands via shell=False."
+    tools:
+      - "shell_exec"
+    conditions:
+      executable_allowlisted: true
+      is_diagnostic_command: true
+      risk_level_max: "LOW"
+      tainted: false
+    decision: ALLOW
+    reason_code: ALLOWED_BY_POLICY
+    required_sandbox: SUBPROCESS_RESTRICTED
+    fail_closed_if_sandbox_unavailable: true
+
+  - id: require_docker_high_risk_shell
+    description: "Non-diagnostic shell operations require approval and fail-closed Docker isolation."
+    tools:
+      - "shell_exec"
+    conditions:
+      executable_allowlisted: true
+      is_diagnostic_command: false
+    decision: REQUIRE_APPROVAL
+    reason_code: APPROVAL_REQUIRED
+    required_sandbox: DOCKER
+    fail_closed_if_sandbox_unavailable: true
